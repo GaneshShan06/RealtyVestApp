@@ -120,9 +120,9 @@ function Tip({ text }: { text: string }) {
 
 // ── Field ─────────────────────────────────────────────────────────────────
 
-function F({ label, id, tip, helper, error, children, span2 }: {
+function F({ label, id, tip, helper, error, warning, children, span2 }: {
   label: string; id: string; tip?: string; helper?: string;
-  error?: string; children: React.ReactNode; span2?: boolean;
+  error?: string; warning?: string; children: React.ReactNode; span2?: boolean;
 }) {
   return (
     <div className={`flex flex-col gap-1 ${span2 ? 'col-span-2' : ''}`}>
@@ -135,9 +135,11 @@ function F({ label, id, tip, helper, error, children, span2 }: {
       {children}
       {error
         ? <p className="text-xs" style={{ color: '#DC2626' }}>⚠ {error}</p>
-        : helper
-          ? <p className="text-xs" style={{ color: '#9CA3AF' }}>{helper}</p>
-          : null}
+        : warning
+          ? <p className="text-xs font-medium" style={{ color: '#B45309' }}>⚠ {warning}</p>
+          : helper
+            ? <p className="text-xs" style={{ color: '#9CA3AF' }}>{helper}</p>
+            : null}
     </div>
   );
 }
@@ -223,7 +225,9 @@ export function Financing() {
   const maxConstLoan = totalCostsExclLand * cl.ltc;
   const allInRate    = cl.rate_type === 'floating' ? cl.sofr_rate + cl.rate : cl.rate;
 
-  const ltcErr = cl.enabled && cl.ltc <= 0 ? 'LTC must be greater than 0%' : undefined;
+  const ltcErr  = cl.enabled && cl.ltc <= 0 ? 'LTC must be greater than 0%' : undefined;
+  const ltcWarn = cl.enabled && cl.ltc > 0.80
+    ? `LTC of ${(cl.ltc * 100).toFixed(0)}% exceeds 80% — most lenders cap at 75–80%` : undefined;
 
   return (
     <div className="space-y-4">
@@ -316,6 +320,7 @@ export function Financing() {
             tip="Loan-to-cost ratio based on total costs EXCLUDING land.\n\nTypical: 55–70%. Lenders require equity 'in the deal' before funding."
             helper="Typical: 55–70% • % of total costs excl. land"
             error={ltcErr}
+            warning={ltcWarn}
           >
             <PercentInput id="cl-ltc" value={cl.ltc}
               onChange={(v) => updateConfig(`${clBase}.ltc`, v)} min={0.01} max={0.85} />

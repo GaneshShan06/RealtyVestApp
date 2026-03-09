@@ -1,29 +1,48 @@
 /**
  * Axios client configured to talk to the FastAPI backend.
- * Base URL: /api (proxied to localhost:8000 in dev via vite.config.ts)
+ *
+ * Base URL resolution:
+ *   - Development: /api  → proxied to localhost:8000 via vite.config.ts
+ *   - Production:  if VITE_API_URL is set (e.g. https://api.yourdomain.com),
+ *                  uses VITE_API_URL/api; otherwise falls back to /api
+ *                  (works when Vercel rewrites forward /api/* to the backend)
  *
  * Interceptors:
- *   - Success: clears the 'network-error' toast when connectivity resumes.
- *   - Error: fires a persistent 'network-error' toast on network-level failures
- *            (no response received = server down / unreachable).
- *            HTTP errors (4xx/5xx) are NOT intercepted — they bubble to the caller.
+ *   - Request: attaches the current Supabase JWT as Authorization: Bearer
+ *   - Response success: clears the 'network-error' toast when connectivity resumes.
+ *   - Response error: fires a persistent 'network-error' toast on network-level failures.
  */
 
 import axios from 'axios';
-import { useToastStore } from '../store/toastStore';
+import { supabase }       from '../lib/supabase';
+import { useToastStore }  from '../store/toastStore';
 import { isNetworkError } from '../utils/errorUtils';
 
+// In production set VITE_API_URL=https://your-backend.up.railway.app (no trailing slash)
+const _apiRoot = import.meta.env.VITE_API_URL
+  ? `${(import.meta.env.VITE_API_URL as string).replace(/\/$/, '')}/api`
+  : '/api';
+
 const client = axios.create({
-  baseURL: '/api',
+  baseURL: _apiRoot,
   headers: { 'Content-Type': 'application/json' },
   timeout: 30_000,
 });
 
-// ── Interceptors ───────────────────────────────────────────────────────────
+// ── Request: attach JWT ────────────────────────────────────────────────────
+
+client.interceptors.request.use(async (config) => {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session?.access_token) {
+    config.headers.Authorization = `Bearer ${session.access_token}`;
+  }
+  return config;
+});
+
+// ── Response: network error toast ─────────────────────────────────────────
 
 client.interceptors.response.use(
   (response) => {
-    // Clear the network-error toast on any successful response
     const { toasts, removeToast } = useToastStore.getState();
     if (toasts.some((t) => t.id === 'network-error')) {
       removeToast('network-error');
@@ -37,8 +56,8 @@ client.interceptors.response.use(
         addToast({
           id:       'network-error',
           type:     'error',
-          duration: 0,   // persistent — dismissed when backend responds again
-          message:  'Connection lost — backend is unreachable on port 8000.',
+          duration: 0,
+          message:  'Connection lost — cannot reach the model server. Check your network and try again.',
         });
       }
     }

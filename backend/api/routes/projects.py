@@ -1,68 +1,167 @@
 """
 api.routes.projects
 ====================
-CRUD /api/projects — project save/load (Supabase, JWT auth required).
+CRUD /api/projects — project save/load backed by Supabase.
 
-This module is a STUB for Task 01 (Excel engine).
-Full implementation is in Task 03 (Auth & Payments).
+All endpoints require a valid Supabase JWT in the Authorization: Bearer header.
+The service-role key is used server-side so RLS is bypassed and user_id is
+enforced manually in every query.
 
-Endpoints (all require valid Supabase JWT in Authorization header):
-    GET    /api/projects          — list the current user's saved projects
-    POST   /api/projects          — save a new project config
-    GET    /api/projects/{id}     — load a specific project
-    PUT    /api/projects/{id}     — update a project config
-    DELETE /api/projects/{id}     — delete a project
-
-Each project record contains:
-    id         : UUID
-    user_id    : UUID (from Supabase Auth)
-    name       : str
-    config     : ProjectConfig (stored as JSONB in Supabase)
-    created_at : datetime
-    updated_at : datetime
+Endpoints:
+    GET    /api/projects                  — list user's projects (newest first)
+    POST   /api/projects                  — create a new project
+    GET    /api/projects/{id}             — load one project
+    PUT    /api/projects/{id}             — update project config
+    DELETE /api/projects/{id}             — delete project
+    POST   /api/projects/{id}/duplicate   — copy a project
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
+
+from api.middleware.auth import require_user, _get_client
+from api.schemas.project import ProjectConfig
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
-_NOT_IMPLEMENTED = HTTPException(
-    status_code=501,
-    detail=(
-        "Project save/load is not yet available. "
-        "It will be enabled in a future release. "
-        "For now, download your model directly from /api/generate."
-    ),
-)
+
+# ── Response model ─────────────────────────────────────────────────────────
+
+class ProjectRecord(BaseModel):
+    id:          str
+    name:        str
+    asset_type:  str
+    city:        str
+    state:       str
+    total_units: int
+    phase_count: int
+    created_at:  str
+    updated_at:  str
+    config:      dict
 
 
-@router.get("")
-async def list_projects():
-    """List all projects for the authenticated user. (Not yet implemented.)"""
-    raise _NOT_IMPLEMENTED
+def _to_record(row: dict) -> ProjectRecord:
+    cfg        = row["config"]
+    unit_mix   = (cfg.get("phases") or [{}])[0].get("unit_mix", [])
+    total_units = sum(u.get("count", 0) for u in unit_mix)
+    return ProjectRecord(
+        id          = row["id"],
+        name        = row["name"],
+        asset_type  = cfg.get("asset_type", "condo"),
+        city        = cfg.get("city", ""),
+        state       = cfg.get("state", ""),
+        total_units = total_units,
+        phase_count = len(cfg.get("phases") or [1]),
+        created_at  = row["created_at"],
+        updated_at  = row["updated_at"],
+        config      = cfg,
+    )
 
 
-@router.post("")
-async def create_project():
-    """Save a new project config. (Not yet implemented.)"""
-    raise _NOT_IMPLEMENTED
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
-@router.get("/{project_id}")
-async def get_project(project_id: str):
-    """Load a project by ID. (Not yet implemented.)"""
-    raise _NOT_IMPLEMENTED
+# ── Endpoints ──────────────────────────────────────────────────────────────
+
+@router.get("", response_model=list[ProjectRecord])
+async def list_projects(user=Depends(require_user)):
+    sb     = _get_client()
+    result = (
+        sb.table("projects")
+          .select("*")
+          .eq("user_id", user.id)
+          .is_("deleted_at", "null")
+          .order("updated_at", desc=True)
+          .execute()
+    )
+    return [_to_record(r) for r in result.data]
 
 
-@router.put("/{project_id}")
-async def update_project(project_id: str):
-    """Update a project config. (Not yet implemented.)"""
-    raise _NOT_IMPLEMENTED
+@router.post("", response_model=ProjectRecord, status_code=201)
+async def create_project(config: ProjectConfig, user=Depends(require_user)):
+    sb      = _get_client()
+    payload = {
+        "user_id": user.id,
+        "name":    config.project_name or "Untitled Project",
+        "config":  config.model_dump(mode="json"),
+    }
+    result = sb.table("projects").insert(payload).execute()
+    if not result.data:
+        raise HTTPException(status_code=500, detail="Failed to create project.")
+    return _to_record(result.data[0])
 
 
-@router.delete("/{project_id}")
-async def delete_project(project_id: str):
-    """Delete a project. (Not yet implemented.)"""
-    raise _NOT_IMPLEMENTED
+@router.get("/{project_id}", response_model=ProjectRecord)
+async def get_project(project_id: str, user=Depends(require_user)):
+    sb     = _get_client()
+    result = (
+        sb.table("projects")
+          .select("*")
+          .eq("id", project_id)
+          .eq("user_id", user.id)
+          .is_("deleted_at", "null")
+          .execute()
+    )
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _to_record(result.data[0])
+
+
+@router.put("/{project_id}", response_model=ProjectRecord)
+async def update_project(project_id: str, config: ProjectConfig, user=Depends(require_user)):
+    sb      = _get_client()
+    payload = {
+        "name":       config.project_name or "Untitled Project",
+        "config":     config.model_dump(mode="json"),
+        "updated_at": _now_iso(),
+    }
+    result = (
+        sb.table("projects")
+          .update(payload)
+          .eq("id", project_id)
+          .eq("user_id", user.id)
+          .execute()
+    )
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _to_record(result.data[0])
+
+
+@router.delete("/{project_id}", status_code=204)
+async def delete_project(project_id: str, user=Depends(require_user)):
+    sb = _get_client()
+    sb.table("projects").update({"deleted_at": _now_iso()}).eq("id", project_id).eq("user_id", user.id).execute()
+
+
+@router.post("/{project_id}/duplicate", response_model=ProjectRecord, status_code=201)
+async def duplicate_project(project_id: str, user=Depends(require_user)):
+    sb   = _get_client()
+    orig = (
+        sb.table("projects")
+          .select("*")
+          .eq("id", project_id)
+          .eq("user_id", user.id)
+          .is_("deleted_at", "null")
+          .execute()
+    )
+    if not orig.data:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    row    = orig.data[0]
+    cfg    = dict(row["config"])
+    cfg["project_name"] = f"{cfg.get('project_name', 'Untitled')} (Copy)"
+
+    payload = {
+        "user_id": user.id,
+        "name":    f"{row['name']} (Copy)",
+        "config":  cfg,
+    }
+    result = sb.table("projects").insert(payload).execute()
+    if not result.data:
+        raise HTTPException(status_code=500, detail="Failed to duplicate project.")
+    return _to_record(result.data[0])

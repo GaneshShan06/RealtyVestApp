@@ -11,6 +11,7 @@ export { SectionCard }      from './SectionCard';
 export { ReadOnlyMetric }   from './ReadOnlyMetric';
 export { Badge }            from './Badge';
 export { Toast, ToastContainer } from './Toast';
+export { UpgradeModal } from './UpgradeModal';
 
 export type { NumberInputProps }   from './NumberInput';
 export type { TextInputProps }     from './TextInput';

@@ -12,8 +12,10 @@
  */
 import { useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
-import { useProjectStore }    from '../../store/projectStore';
-import { STATE_TRANSFER_TAX } from '../../types/defaults';
+import { useProjectStore }      from '../../store/projectStore';
+import { useAuthStore, PLAN_LIMITS } from '../../store/authStore';
+import { useUpgradeModalStore } from '../../store/upgradeModalStore';
+import { STATE_TRANSFER_TAX }  from '../../types/defaults';
 import type { AssetType, UserRole, DisplayUnits } from '../../types/project';
 
 // ── Tooltip ──────────────────────────────────────────────────────────────
@@ -56,7 +58,7 @@ function Tooltip({ text }: TooltipProps) {
 // ── Field wrapper ─────────────────────────────────────────────────────────
 
 interface FieldProps {
-  label:       string;
+  label:       React.ReactNode;
   id:          string;
   required?:   boolean;
   tooltip?:    string;
@@ -71,7 +73,7 @@ function Field({ label, id, required, tooltip, helperText, error, children, clas
     <div className={`flex flex-col gap-1 ${className ?? ''}`}>
       {/* Label row */}
       <div className="flex items-center">
-        <label htmlFor={id} className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#374151' }}>
+        <label htmlFor={id} className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide" style={{ color: '#374151' }}>
           {label}
         </label>
         {required && (
@@ -239,6 +241,9 @@ const fromMonth = (m: string) => `${m}-01`;
 
 export function ProjectSetup() {
   const { config, updateConfig } = useProjectStore();
+  const plan        = useAuthStore((s) => s.plan);
+  const maxPhases   = PLAN_LIMITS[plan].maxPhases;
+  const openUpgrade = useUpgradeModalStore((s) => s.open);
 
   const {
     register,
@@ -432,24 +437,36 @@ export function ProjectSetup() {
             render={({ field }) => (
               <div className="grid grid-cols-2 gap-3">
                 {ASSET_OPTIONS.map((opt) => {
-                  const isSelected = field.value === opt.value;
+                  const isSelected  = field.value === opt.value;
+                  const requiresPro = opt.value !== 'condo';
+                  const locked      = requiresPro && plan === 'free';
                   return (
                     <button
                       key={opt.value}
                       type="button"
                       onClick={() => {
+                        if (locked) { openUpgrade(`${opt.label} asset type`); return; }
                         field.onChange(opt.value);
                         handleAssetTypeChange(opt.value);
                       }}
-                      className="flex flex-col items-start rounded-lg border px-4 py-3 text-left transition-colors"
+                      className="relative flex flex-col items-start rounded-lg border px-4 py-3 text-left transition-colors"
                       style={{
                         borderColor:     isSelected ? '#1F4981' : '#E5E7EB',
-                        backgroundColor: isSelected ? '#EEF2F9' : '#FFFFFF',
+                        backgroundColor: isSelected ? '#EEF2F9' : locked ? '#FAFAFA' : '#FFFFFF',
                         borderWidth:     isSelected ? '2px' : '1px',
+                        opacity:         locked ? 0.75 : 1,
                       }}
                     >
-                      <span className="text-sm font-semibold" style={{ color: isSelected ? '#1F4981' : '#1A1A2E' }}>
+                      <span className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: isSelected ? '#1F4981' : '#1A1A2E' }}>
                         {opt.label}
+                        {locked && (
+                          <span
+                            className="rounded-full px-1.5 py-0.5 text-xs font-bold"
+                            style={{ backgroundColor: '#C5A572', color: '#1A1A2E' }}
+                          >
+                            Pro
+                          </span>
+                        )}
                       </span>
                     </button>
                   );
@@ -524,24 +541,41 @@ export function ProjectSetup() {
           </Field>
 
           <Field
-            label="Number of Phases" id="num_phases"
+            label={
+              <span className="flex items-center gap-1.5">
+                Number of Phases
+                {plan === 'free' && (
+                  <span
+                    className="rounded-full px-1.5 py-0.5 text-xs font-bold"
+                    style={{ backgroundColor: '#C5A572', color: '#1A1A2E' }}
+                  >
+                    Pro for 2+
+                  </span>
+                )}
+              </span>
+            }
+            id="num_phases"
             tooltip={TOOLTIPS.num_phases}
-            helperText="1–4 phases • Most projects are single-phase"
+            helperText={plan === 'free' ? 'Free plan: 1 phase only. Upgrade for up to 4 phases.' : '1–4 phases • Most projects are single-phase'}
             error={errors.num_phases?.message}
           >
             <input
               id="num_phases"
               type="number"
               min={1}
-              max={4}
+              max={maxPhases}
               className={inputCls}
               style={inputStyle(!!errors.num_phases)}
               {...register('num_phases', {
                 required:  'Number of phases is required',
                 valueAsNumber: true,
                 min:       { value: 1, message: 'Minimum 1 phase' },
-                max:       { value: 4, message: 'Maximum 4 phases' },
-                onChange:  (e) => updateConfig('num_phases', Number(e.target.value)),
+                max:       { value: maxPhases, message: `Maximum ${maxPhases} phase${maxPhases > 1 ? 's' : ''} on your plan` },
+                onChange:  (e) => {
+                  const val = Number(e.target.value);
+                  if (plan === 'free' && val > 1) { openUpgrade('multi-phase projects'); return; }
+                  updateConfig('num_phases', val);
+                },
               })}
             />
           </Field>

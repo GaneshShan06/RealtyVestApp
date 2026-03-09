@@ -35,9 +35,9 @@ function Tip({ text }: { text: string }) {
   );
 }
 
-function Field({ label, id, required, tip, helper, error, children, className }: {
+function Field({ label, id, required, tip, helper, error, warning, children, className }: {
   label: string; id: string; required?: boolean; tip?: string; helper?: string;
-  error?: string; children: React.ReactNode; className?: string;
+  error?: string; warning?: string; children: React.ReactNode; className?: string;
 }) {
   return (
     <div className={`flex flex-col gap-1 ${className ?? ''}`}>
@@ -51,9 +51,11 @@ function Field({ label, id, required, tip, helper, error, children, className }:
       {children}
       {error
         ? <p className="text-xs" style={{ color: '#DC2626' }}>⚠ {error}</p>
-        : helper
-          ? <p className="text-xs" style={{ color: '#9CA3AF' }}>{helper}</p>
-          : null}
+        : warning
+          ? <p className="text-xs font-medium" style={{ color: '#B45309' }}>⚠ {warning}</p>
+          : helper
+            ? <p className="text-xs" style={{ color: '#9CA3AF' }}>{helper}</p>
+            : null}
     </div>
   );
 }
@@ -100,6 +102,14 @@ export function Costs() {
     };
   }, [costs, unitMix, totalNetSF, totalUnits]);
 
+  const hardCostWarn = (costs.hard_cost_per_sf < 120 || costs.hard_cost_per_sf > 500)
+    ? 'Outside typical $120–$500/SF range' : undefined;
+  const devFeeWarn   = costs.developer_fee_pct > 0.06
+    ? 'Above 6% is unusually high — typical: 3–5%' : undefined;
+  const landRatio    = summary.total > 0 ? costs.land_cost / summary.total : 0;
+  const landPctWarn  = costs.land_cost > 0 && landRatio > 0.30
+    ? `Land is ${(landRatio * 100).toFixed(0)}% of total cost — above 30% compresses yield` : undefined;
+
   return (
     <div className="space-y-6">
 
@@ -112,6 +122,7 @@ export function Costs() {
             tip="Total land acquisition cost.\n\nAs % of total cost: 10–20% is typical. Land >25% is a warning sign for yield."
             helper={`Total acquisition price • Typical: ${fmtM(80_000 * totalUnits)}–${fmtM(200_000 * totalUnits)}`}
             error={landCostErr}
+            warning={landPctWarn}
           >
             <DollarInput id="c-land" value={costs.land_cost}
               onChange={(v) => updateConfig(`${base}.land_cost`, v)} min={1000} />
@@ -120,6 +131,7 @@ export function Costs() {
           <Field label="Hard Cost per SF" id="c-hard" required
             tip="Direct construction cost per gross floor area SF.\n\n• Wood-frame: $180–$280/SF\n• Concrete mid-rise: $250–$400/SF\n• High-rise: $350–$550/SF"
             helper="Typical: $180–$280 (wood-frame), $250–$400 (concrete)"
+            warning={hardCostWarn}
           >
             <NumberInput id="c-hard" value={costs.hard_cost_per_sf}
               onChange={(v) => updateConfig(`${base}.hard_cost_per_sf`, v)}
@@ -162,6 +174,7 @@ export function Costs() {
           <Field label="Developer Fee" id="c-dev"
             tip="Sponsor management fee as % of total project cost (exc. commissions).\n\nTypical: 3–5%. This is compensation for managing the development, not equity profit."
             helper="Typical: 3–5% • % of total project cost"
+            warning={devFeeWarn}
           >
             <PercentInput id="c-dev" value={costs.developer_fee_pct}
               onChange={(v) => updateConfig(`${base}.developer_fee_pct`, v)} max={0.10} />

@@ -29,12 +29,15 @@ from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
+from dotenv import load_dotenv
+
+load_dotenv()  # load backend/.env (SUPABASE_URL, SUPABASE_SERVICE_KEY, etc.)
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import generate, health, preview, projects
+from api.routes import generate, health, preview, projects, stripe_routes
 
 
 # ── Lifespan (startup / shutdown) ─────────────────────────────────────────────
@@ -104,7 +107,8 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 
-app.include_router(health.router,   prefix="/api")
-app.include_router(generate.router, prefix="/api")
-app.include_router(preview.router,  prefix="/api")
-app.include_router(projects.router, prefix="/api")
+app.include_router(health.router,          prefix="/api")
+app.include_router(generate.router,        prefix="/api")
+app.include_router(preview.router,         prefix="/api")
+app.include_router(projects.router,        prefix="/api")
+app.include_router(stripe_routes.router,   prefix="/api")

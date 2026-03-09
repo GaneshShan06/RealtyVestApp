@@ -2,16 +2,20 @@
  * EditorForm — 8-step form orchestrator.
  *
  * Navigation: /editor/:projectId/section/:sectionNum
- *   - projectId = 'new' until saved; will be a Supabase UUID after Task 03
+ *   - projectId = 'new' until first save; becomes a Supabase UUID after creation.
  *   - sectionNum = 1-8 (URL param, not local state)
  *
- * Progress indicator reflects per-section validation state.
- * usePreview() fires a debounced POST /api/preview on every config change.
+ * Save behaviour:
+ *   - Manual "Save" button: creates or updates the project via API.
+ *   - Auto-save: every 30 s when projectId is a real UUID and isDirty is true.
  */
-import { useNavigate, useParams } from 'react-router-dom';
-import { useProjectStore }         from '../../store/projectStore';
-import { useSavedProjectsStore }   from '../../store/savedProjectsStore';
-import { validateAllSections }     from '../../utils/validation';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams }      from 'react-router-dom';
+import { useProjectStore }             from '../../store/projectStore';
+import { useAuthStore, PLAN_LIMITS }   from '../../store/authStore';
+import { useUpgradeModalStore }        from '../../store/upgradeModalStore';
+import { validateAllSections }         from '../../utils/validation';
+import { createProject, updateProject } from '../../api/endpoints';
 import { EditorShell }    from '../layout/EditorShell';
 import { EDITOR_STEPS }  from './steps';
 
@@ -44,23 +48,73 @@ export function EditorForm() {
   const step       = Math.max(1, Math.min(8, Number(sectionNum) || 1));
 
   const { config, isDirty, markSaved } = useProjectStore();
-  const { saveProject } = useSavedProjectsStore();
   const validities = validateAllSections(config);
 
+  const plan        = useAuthStore((s) => s.plan);
+  const canSave     = PLAN_LIMITS[plan].canSaveProjects;
+  const openUpgrade = useUpgradeModalStore((s) => s.open);
+
+  const [isSaving,   setIsSaving]   = useState(false);
+  const [justSaved,  setJustSaved]  = useState(false);
+
+  // Keep a ref to current projectId so auto-save always reads the latest value
+  const projectIdRef = useRef(projectId);
+  useEffect(() => { projectIdRef.current = projectId; }, [projectId]);
+
   function goTo(nextStep: number) {
-    navigate(`/editor/${projectId}/section/${nextStep}`);
+    navigate(`/editor/${projectIdRef.current}/section/${nextStep}`);
   }
 
-  function handleSave() {
-    const savedId = saveProject(projectId, config);
-    markSaved();
-    // If this was a new project, update the URL to the real ID
-    if (projectId === 'new' || projectId !== savedId) {
-      navigate(`/editor/${savedId}/section/${step}`, { replace: true });
+  // ── Manual save ───────────────────────────────────────────────────────────
+
+  async function handleSave() {
+    if (!canSave) {
+      openUpgrade('save projects');
+      return;
+    }
+    const currentId = projectIdRef.current;
+    setIsSaving(true);
+    try {
+      if (currentId === 'new') {
+        const project = await createProject(config);
+        markSaved();
+        navigate(`/editor/${project.id}/section/${step}`, { replace: true });
+      } else {
+        await updateProject(currentId, config);
+        markSaved();
+      }
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2000);
+    } catch {
+      // Errors surface via the network-error toast from the axios interceptor
+    } finally {
+      setIsSaving(false);
     }
   }
 
-  const stepTitle = EDITOR_STEPS.find((s) => s.id === step)?.label ?? '';
+  // ── Auto-save every 30 s ──────────────────────────────────────────────────
+
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      const id = projectIdRef.current;
+      if (id === 'new') return;
+      const { config: cfg, isDirty: dirty, markSaved: ms } = useProjectStore.getState();
+      if (!PLAN_LIMITS[useAuthStore.getState().plan].canSaveProjects) return;
+      if (!dirty) return;
+      try {
+        await updateProject(id, cfg);
+        ms();
+        setJustSaved(true);
+        setTimeout(() => setJustSaved(false), 2000);
+      } catch {
+        // silently ignore auto-save failures; user can manually save
+      }
+    }, 30_000);
+
+    return () => clearInterval(timer);
+  }, []); // run once on mount
+
+  const stepTitle    = EDITOR_STEPS.find((s) => s.id === step)?.label    ?? '';
   const stepSubtitle = EDITOR_STEPS.find((s) => s.id === step)?.sublabel ?? '';
 
   return (
@@ -82,7 +136,16 @@ export function EditorForm() {
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0 pt-1">
-            {/* Validity badge for current step */}
+            {/* Back to dashboard */}
+            <a
+              href="/dashboard"
+              className="flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:bg-gray-50"
+              style={{ borderColor: '#E5E7EB', color: '#6B7280' }}
+            >
+              ← Dashboard
+            </a>
+
+            {/* Validity badge */}
             {(() => {
               const v = validities[step - 1];
               if (v === 'valid')   return <ValidBadge />;
@@ -90,15 +153,26 @@ export function EditorForm() {
               return null;
             })()}
 
-            {isDirty && (
+            {/* Save indicator */}
+            {isSaving ? (
+              <span className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white opacity-70"
+                style={{ backgroundColor: '#1F4981' }}>
+                Saving…
+              </span>
+            ) : justSaved ? (
+              <span className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
+                style={{ backgroundColor: '#DCFCE7', color: '#15803D' }}>
+                ✓ Saved
+              </span>
+            ) : isDirty ? (
               <button
                 onClick={handleSave}
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
                 style={{ backgroundColor: '#1F4981' }}
               >
                 Save
               </button>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -124,7 +198,7 @@ export function EditorForm() {
         <button
           onClick={() => goTo(step - 1)}
           disabled={step === 1}
-          className="flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium transition-colors disabled:opacity-40"
+          className="flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-40"
           style={{ borderColor: '#E5E7EB', color: '#374151' }}
         >
           ← Previous
@@ -139,9 +213,9 @@ export function EditorForm() {
               className="h-2 rounded-full transition-all"
               style={{
                 width:           s.id === step ? '20px' : '8px',
-                backgroundColor: s.id === step     ? '#1F4981'
-                  : validities[s.id - 1] === 'valid'   ? '#16A34A'
-                  : validities[s.id - 1] === 'partial'  ? '#F59E0B'
+                backgroundColor: s.id === step        ? '#1F4981'
+                  : validities[s.id - 1] === 'valid'  ? '#16A34A'
+                  : validities[s.id - 1] === 'partial' ? '#F59E0B'
                   : '#D1D5DB',
               }}
               title={s.label}
@@ -152,13 +226,13 @@ export function EditorForm() {
         {step < 8 ? (
           <button
             onClick={() => goTo(step + 1)}
-            className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors"
+            className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium text-white"
             style={{ backgroundColor: '#1F4981' }}
           >
             Next →
           </button>
         ) : (
-          <div className="w-24" /> /* keep layout balanced on last step */
+          <div className="w-24" />
         )}
       </div>
 
@@ -166,7 +240,7 @@ export function EditorForm() {
   );
 }
 
-// ── Small validity badges ────────────────────────────────────────────────────
+// ── Validity badges ───────────────────────────────────────────────────────
 
 function ValidBadge() {
   return (

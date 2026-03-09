@@ -2,18 +2,27 @@
 # Install: pip install -r requirements.txt
 
 # Web framework
-fastapi>=0.115.0
-uvicorn[standard]>=0.41.0
+fastapi==0.135.1
+uvicorn[standard]==0.41.0
 
 # Data validation
-pydantic>=2.0.0
+pydantic==2.12.4
 
 # Excel generation
-openpyxl>=3.1.5
+openpyxl==3.1.5
 
 # Financial mathematics
-numpy-financial>=1.0.0
-scipy>=1.17.0
+numpy-financial==1.0.0
+scipy==1.17.1
 
 # Async support
-anyio>=4.0.0
+anyio==4.12.1
+
+# Supabase (auth + database)
+supabase==2.28.0
+
+# Environment variables
+python-dotenv==1.2.1
+
+# Stripe payments
+stripe==14.4.1

@@ -36,6 +36,12 @@ interface Check {
   detail?: string;
 }
 
+interface Warning {
+  id:      string;
+  message: string;
+  section: number;
+}
+
 // ── Checks ────────────────────────────────────────────────────────────────
 
 function runChecks(
@@ -176,6 +182,77 @@ function runChecks(
   ];
 }
 
+// ── Financial sanity warnings ─────────────────────────────────────────────
+
+function runWarnings(
+  config: ReturnType<typeof useProjectStore.getState>['config'],
+  metrics: ReturnType<typeof usePreviewStore.getState>['metrics'],
+): Warning[] {
+  const warnings: Warning[] = [];
+  const phase  = config.phases[0];
+  const costs  = phase.costs;
+  const cl     = phase.financing.construction_loan;
+  const wf     = config.waterfall;
+
+  // LTC > 80%
+  if (cl.enabled && cl.ltc > 0.80)
+    warnings.push({ id: 'ltc_high', section: 5,
+      message: `Construction loan LTC of ${(cl.ltc * 100).toFixed(0)}% exceeds 80% — most lenders cap at 75–80%` });
+
+  // Hard cost out of range
+  if (costs.hard_cost_per_sf < 120 || costs.hard_cost_per_sf > 500)
+    warnings.push({ id: 'hard_cost_range', section: 4,
+      message: `Hard cost of $${costs.hard_cost_per_sf}/SF is outside the typical $120–$500/SF range` });
+
+  // Developer fee > 6%
+  if (costs.developer_fee_pct > 0.06)
+    warnings.push({ id: 'dev_fee_high', section: 4,
+      message: `Developer fee of ${(costs.developer_fee_pct * 100).toFixed(1)}% exceeds 6% — typical: 3–5%` });
+
+  // Preferred return > 12%
+  if (wf.preferred_return_rate > 0.12)
+    warnings.push({ id: 'pref_return_high', section: 6,
+      message: `Preferred return of ${(wf.preferred_return_rate * 100).toFixed(0)}% exceeds 12% — typical institutional deals use 6–10%` });
+
+  // Land cost > 30% of total cost (approximate)
+  const unitMix = phase.unit_mix;
+  const netSF   = unitMix.reduce((s, u) => s + u.count * u.avg_sf, 0);
+  const gfa     = costs.efficiency_ratio > 0 ? netSF / costs.efficiency_ratio : 0;
+  const hard    = gfa * costs.hard_cost_per_sf * (1 + costs.hard_cost_contingency_pct);
+  const soft    = hard * costs.soft_cost_pct;
+  const units   = unitMix.reduce((s, u) => s + u.count, 0);
+  const perUnit = (costs.impact_fees_per_unit + costs.builder_warranty_per_unit) * units;
+  const carry   = costs.property_tax_annual + costs.insurance_annual;
+  const sub     = costs.land_cost + hard + soft + costs.marketing_total + perUnit + carry;
+  const total   = sub + sub * costs.developer_fee_pct;
+  if (costs.land_cost > 0 && total > 0 && costs.land_cost / total > 0.30)
+    warnings.push({ id: 'land_pct_high', section: 4,
+      message: `Land cost is ${(costs.land_cost / total * 100).toFixed(0)}% of total project cost — above 30% may compress development yield` });
+
+  // IRR < 0%
+  if (metrics && isFinite(metrics.levered_irr) && metrics.levered_irr < 0)
+    warnings.push({ id: 'irr_negative', section: 4,
+      message: `Levered IRR is ${(metrics.levered_irr * 100).toFixed(1)}% — current inputs destroy value at the equity level` });
+
+  // Any metric is NaN or Infinity
+  if (metrics) {
+    const metricPairs: [string, number | null | undefined][] = [
+      ['Unlevered IRR', metrics.unlevered_irr],
+      ['Levered IRR',   metrics.levered_irr],
+      ['LP IRR',        metrics.lp_irr],
+      ['LP Equity Multiple', metrics.lp_em],
+      ['Net Profit',    metrics.net_profit],
+      ['Profit Margin', metrics.profit_margin],
+    ];
+    const badMetric = metricPairs.find(([, v]) => v != null && !isFinite(v));
+    if (badMetric)
+      warnings.push({ id: 'nan_metric', section: 1,
+        message: `${badMetric[0]} produced an invalid result (NaN/Infinity) — check for zero or conflicting inputs` });
+  }
+
+  return warnings;
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────
 
 function fmtDate(dateStr: string): string {
@@ -198,11 +275,13 @@ export function ReviewGenerate() {
   const metrics  = usePreviewStore((s) => s.metrics);
   const { generate, isGenerating, generateError, generateSuccess, clearGenerateError } = useGenerate();
 
-  const phase      = config.phases[0];
-  const roleInfo   = ROLE_INFO[config.user_role];
-  const checks     = runChecks(config);
-  const allPass    = checks.every((c) => c.pass);
-  const failCount  = checks.filter((c) => !c.pass).length;
+  const phase        = config.phases[0];
+  const roleInfo     = ROLE_INFO[config.user_role];
+  const checks       = runChecks(config);
+  const allPass      = checks.every((c) => c.pass);
+  const failCount    = checks.filter((c) => !c.pass).length;
+  const warnings     = runWarnings(config, metrics);
+  const warnCount    = warnings.length;
 
   // Which summary sections are open
   const [openSections, setOpenSections] = useState<Set<number>>(
@@ -419,14 +498,21 @@ export function ReviewGenerate() {
 
           {/* Pre-generate checklist */}
           <div className="rounded-xl border bg-white p-4" style={{ borderColor: '#E5E7EB' }}>
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold" style={{ color: '#1A1A2E' }}>
                 Pre-Generate Checklist
               </h3>
-              {allPass
-                ? <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#DCFCE7', color: '#15803D' }}>All passed</span>
-                : <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#FEE2E2', color: '#B91C1C' }}>{failCount} failed</span>
-              }
+              <div className="flex items-center gap-1.5">
+                {warnCount > 0 && (
+                  <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#FEF9C3', color: '#92400E' }}>
+                    {warnCount} warning{warnCount > 1 ? 's' : ''}
+                  </span>
+                )}
+                {allPass
+                  ? <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#DCFCE7', color: '#15803D' }}>All passed</span>
+                  : <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#FEE2E2', color: '#B91C1C' }}>{failCount} failed</span>
+                }
+              </div>
             </div>
             <div className="flex flex-col gap-2">
               {checks.map((check) => (
@@ -458,6 +544,11 @@ export function ReviewGenerate() {
               ))}
             </div>
           </div>
+
+          {/* Financial warnings */}
+          {warnCount > 0 && (
+            <WarningsPanel warnings={warnings} onNavigate={goTo} />
+          )}
 
           {/* Financial preview */}
           {metrics && (
@@ -672,6 +763,70 @@ function Spinner({ small }: { small?: boolean }) {
         d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
       />
     </svg>
+  );
+}
+
+// ── Warnings panel ────────────────────────────────────────────────────────
+
+function WarningsPanel({
+  warnings,
+  onNavigate,
+}: {
+  warnings: Warning[];
+  onNavigate: (section: number) => void;
+}) {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <div
+      className="overflow-hidden rounded-xl border"
+      style={{ borderColor: '#FCD34D', backgroundColor: '#FFFBEB' }}
+    >
+      {/* Header */}
+      <button
+        type="button"
+        className="flex w-full items-center justify-between px-4 py-3 text-left"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
+        <div className="flex items-center gap-2">
+          <span style={{ color: '#B45309' }}>⚠</span>
+          <span className="text-sm font-semibold" style={{ color: '#92400E' }}>
+            {warnings.length} Financial Warning{warnings.length > 1 ? 's' : ''}
+          </span>
+        </div>
+        <span
+          className="text-xs transition-transform"
+          style={{ color: '#B45309', display: 'inline-block', transform: open ? 'rotate(90deg)' : 'rotate(0deg)' }}
+        >
+          ▶
+        </span>
+      </button>
+
+      {/* Warning list */}
+      {open && (
+        <div className="border-t px-4 pb-4 pt-3 flex flex-col gap-2.5" style={{ borderColor: '#FCD34D' }}>
+          <p className="text-xs" style={{ color: '#92400E' }}>
+            These are non-blocking — you can still generate. Review and adjust if needed.
+          </p>
+          {warnings.map((w) => (
+            <div key={w.id} className="flex items-start gap-2">
+              <span className="mt-0.5 flex-shrink-0 text-xs" style={{ color: '#F59E0B' }}>⚠</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs" style={{ color: '#92400E' }}>{w.message}</p>
+                <button
+                  onClick={() => onNavigate(w.section)}
+                  className="mt-0.5 text-xs font-medium underline"
+                  style={{ color: '#1F4981' }}
+                >
+                  Review Section {w.section} →
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -48,9 +48,9 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, {
   label:          string;
 }> = {
   free: {
-    maxProjects:    1,
-    maxPhases:      1,
-    canExport:      false,
+    maxProjects:     1,
+    maxPhases:       1,
+    canExport:       true,   // free users can generate/download (1 project, condo only)
     canSaveProjects: false,
     label: 'Free',
   },

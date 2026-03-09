@@ -35,9 +35,9 @@ function Tip({ text }: { text: string }) {
   );
 }
 
-function F({ label, id, tip, helper, error, children, className }: {
+function F({ label, id, tip, helper, error, warning, children, className }: {
   label: string; id: string; tip?: string; helper?: string;
-  error?: string; children: React.ReactNode; className?: string;
+  error?: string; warning?: string; children: React.ReactNode; className?: string;
 }) {
   return (
     <div className={`flex flex-col gap-1 ${className ?? ''}`}>
@@ -50,9 +50,11 @@ function F({ label, id, tip, helper, error, children, className }: {
       {children}
       {error
         ? <p className="text-xs" style={{ color: '#DC2626' }}>⚠ {error}</p>
-        : helper
-          ? <p className="text-xs" style={{ color: '#9CA3AF' }}>{helper}</p>
-          : null}
+        : warning
+          ? <p className="text-xs font-medium" style={{ color: '#B45309' }}>⚠ {warning}</p>
+          : helper
+            ? <p className="text-xs" style={{ color: '#9CA3AF' }}>{helper}</p>
+            : null}
     </div>
   );
 }
@@ -103,6 +105,9 @@ export function WaterfallEquity() {
   const totalEq = metrics?.total_equity_required ?? null;
   const lpEq    = totalEq != null ? totalEq * wf.lp_equity_pct : null;
   const gpEq    = totalEq != null ? totalEq * wf.gp_equity_pct : null;
+
+  const prefWarn = wf.preferred_return_rate > 0.12
+    ? 'Above 12% is unusually high — typical institutional deals use 6–10%' : undefined;
 
   const tierOrderErr: Record<number, string> = {};
   for (let i = 0; i < wf.tiers.length - 1; i++) {
@@ -162,6 +167,7 @@ export function WaterfallEquity() {
           <F label="Preferred Return" id="wf-pref"
             tip="Annual preferred return on invested equity.\n\nLP receives this before any promote/carry is shared with the GP.\n\nTypical: 6–10%. 8% is the most common market rate."
             helper="Typical: 6–10% • LP priority return"
+            warning={prefWarn}
           >
             <PercentInput id="wf-pref" value={wf.preferred_return_rate}
               onChange={(v) => updateConfig(`${base}.preferred_return_rate`, v)}
