@@ -1,0 +1,155 @@
+# HOW_TO_PROMPT_CLAUDE_CODE.md
+## Guide to Working Effectively with Claude Code on This Project
+
+---
+
+## How to Start Each Session
+
+Always open a session by pointing Claude Code to the context files:
+
+```
+Read CLAUDE.md, then read docs/ARCHITECTURE.md and tell me what we're building 
+and what state the project is in before we start.
+```
+
+Or when starting a new task:
+
+```
+Read CLAUDE.md and tasks/01_excel_engine.md. We're starting Task 01.
+Begin with Step 1 (project scaffold). Tell me your plan before writing any code.
+```
+
+---
+
+## Golden Rules for Prompting Claude Code
+
+### 1. Always reference the spec files
+Bad: "Build the Phase tab for the Excel model"
+Good: "Build tab_phase.py according to the spec in docs/EXCEL_SPEC.md (Phase tab section) and the layer model in docs/ARCHITECTURE.md. Read those files first."
+
+### 2. Ask for a plan before code
+For anything complex (a full tab, a new layer, the waterfall):
+```
+Before writing any code, read [relevant spec files] and explain your implementation 
+plan. I'll confirm before you start coding.
+```
+This catches misunderstandings before they become bugs.
+
+### 3. Test incrementally
+Don't ask Claude Code to build everything at once. Use the step order in each task file.
+After each step: "Run the tests and show me the output before proceeding."
+
+### 4. Reference the test config
+When testing the Excel engine, always use the test project config in `tasks/01_excel_engine.md`.
+```
+Generate a model using the test project config from tasks/01_excel_engine.md.
+Run recalc.py and show me the output.
+```
+
+### 5. Be explicit about what NOT to change
+```
+Only modify tab_phase.py. Do not touch builder.py or any other files.
+```
+
+### 6. When something breaks
+```
+Read the error carefully. Check docs/DATA_MODEL.md to verify the formula logic.
+Do not guess — trace the error to its source before fixing.
+```
+
+---
+
+## Recommended Session Patterns
+
+### Starting fresh on a task
+```
+1. Read CLAUDE.md
+2. Read the relevant task file (tasks/0X_...)
+3. Read the relevant spec files mentioned in the task
+4. Tell me your plan for [Step N]
+5. Implement Step N
+6. Run tests / verification
+7. Show me output
+8. Proceed to Step N+1
+```
+
+### Debugging an issue
+```
+Read CLAUDE.md and [relevant spec file].
+Here is the error I'm seeing: [paste error]
+Here is the relevant code: [paste code or say which file]
+Diagnose the issue. Check if it violates any rule in the spec.
+Propose a fix before implementing it.
+```
+
+### Adding a new feature
+```
+Read CLAUDE.md, docs/PRD.md, and docs/DATA_MODEL.md.
+I want to add [feature]. Here is what I need:
+[describe feature clearly]
+Check if this conflicts with anything in the existing spec.
+Tell me what files you'll need to create or modify.
+Propose your approach before writing any code.
+```
+
+### Code review
+```
+Read CLAUDE.md and docs/EXCEL_SPEC.md.
+Review [file or function]. Check for:
+1. Any hardcoded calculated values (should be Excel formulas)
+2. Correct color coding per EXCEL_SPEC.md
+3. Correct number formatting
+4. Any missing error handling
+5. Any violations of the layered model architecture
+```
+
+---
+
+## Things Claude Code Gets Wrong (Watch For These)
+
+| Issue | What to say |
+|-------|-------------|
+| Hardcodes a calculated value in Excel instead of writing a formula | "This value must be an Excel formula, not a hardcoded number. Rewrite it as `=formula`." |
+| Writes annual instead of monthly cash flows | "All cash flow calculations must be monthly. Rebuild this at monthly granularity." |
+| Skips a layer in the model | "Check docs/ARCHITECTURE.md. You've skipped Layer [N]. The financing must sit above the unlevered cash flows." |
+| Wrong color coding in Excel | "Refer to docs/EXCEL_SPEC.md color coding section. This cell is [type] and must be [color]." |
+| Zeros display as 0 instead of - | "All zero values must display as `-`. Check the number format string in docs/EXCEL_SPEC.md." |
+| Forgets to run recalc.py | "Before finishing, run scripts/recalc.py and confirm zero formula errors." |
+| Builds the whole waterfall wrong | "Read docs/DATA_MODEL.md Waterfall Distribution Logic carefully. Walk me through your understanding of each step before rewriting." |
+
+---
+
+## Useful One-Liners
+
+Verify the Excel engine generates a clean file:
+```
+Generate a model using the test config, run recalc.py, and show me the JSON output.
+```
+
+Check IRR calculations:
+```
+Run the IRR test case from tasks/01_excel_engine.md and confirm the result is between 22% and 23%.
+```
+
+Check the waterfall math:
+```
+With the test config, manually trace through the waterfall steps in docs/DATA_MODEL.md 
+and show me what the LP and GP distributions should be before running the code.
+```
+
+Verify role-based tab visibility:
+```
+Generate models for all 5 roles using the test config. List the tabs in each 
+output file and verify they match the matrix in docs/USER_ROLES.md.
+```
+
+---
+
+## When to Start a New Session
+
+Claude Code's context window is large but not infinite. Start a new session when:
+- You've completed a full task (01, 02, or 03)
+- You've been working for more than ~2 hours
+- Claude Code starts making references to things that seem off or inconsistent
+
+Always start a new session with: "Read CLAUDE.md first."

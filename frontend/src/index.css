@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/forms";
+
+/* ── Design tokens — DevModel Pro brand palette ─────────────────────────── */
+@theme {
+  /* Brand colors */
+  --color-navy:          #1F4981;
+  --color-navy-dark:     #152F54;
+  --color-navy-light:    #2A5FA5;
+  --color-gold:          #C5A572;
+  --color-gold-light:    #D4BB8A;
+
+  /* Neutral / surface */
+  --color-background:    #F8F9FA;
+  --color-surface:       #FFFFFF;
+  --color-border:        #E5E7EB;
+  --color-row-shading:   #F2F2F2;
+
+  /* Text */
+  --color-text-primary:  #1A1A2E;
+  --color-text-secondary:#6B7280;
+  --color-helper:        #9CA3AF;
+
+  /* Semantic */
+  --color-error:         #DC2626;
+  --color-warning:       #F59E0B;
+  --color-success:       #16A34A;
+  --color-info:          #3B82F6;
+
+  /* Excel color conventions */
+  --color-input-blue:    #0000FF;
+  --color-formula-black: #000000;
+  --color-link-green:    #008000;
+
+  /* Typography */
+  --font-display: "Playfair Display", "Georgia", serif;
+  --font-body:    "DM Sans", "Inter", system-ui, sans-serif;
+  --font-mono:    "JetBrains Mono", "IBM Plex Mono", "Courier New", monospace;
+
+  /* Spacing / sizing extras */
+  --radius-card:  0.5rem;
+  --radius-input: 0.375rem;
+
+  /* Shadows */
+  --shadow-card:  0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-panel: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+}
+
+/* ── Base reset ──────────────────────────────────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── Typography helpers ──────────────────────────────────────────────────── */
+.font-display { font-family: var(--font-display); }
+.font-mono    { font-family: var(--font-mono); }
+
+/* ── Scrollbar styling ───────────────────────────────────────────────────── */
+::-webkit-scrollbar       { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--color-row-shading); }
+::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
